@@ -1,0 +1,591 @@
+"""Command-line interface styled to closely match the assignment sample."""
+
+from datetime import datetime
+
+from getpass import getpass
+
+from typing import Optional, List, Dict, Any
+
+from models.cart import Cart
+
+from models.product import Product
+
+from models.customer import Customer
+
+from store import Store
+
+from customer_manager import CustomerManager
+
+MANAGER_USERNAME = "admin"
+
+MANAGER_PASSWORD = "1234"
+
+def read_int(prompt: str, minimum: int = 0) -> int:
+    """Read and validate an integer."""
+
+    while True:
+
+        try:
+
+            value = int(input(prompt).strip())
+
+            if value < minimum:
+
+                print(f"Please enter a number greater than or equal to {minimum}.")
+
+                continue
+
+            return value
+
+        except ValueError:
+
+            print("Invalid input. Please enter a whole number.")
+
+
+def read_price(prompt: str) -> float:
+    """Read and validate a finite, non-negative price."""
+
+    while True:
+
+        try:
+
+            value = float(input(prompt).strip())
+
+            if value < 0 or value != value or value in (float("inf"), float("-inf")):
+
+                print("Price must be a valid non-negative number.")
+
+                continue
+
+            return value
+
+        except ValueError:
+
+            print("Invalid price. Example: 19.99")
+
+
+def show_products(store: Store) -> None:
+    """Display available products in the sample's format."""
+
+    products = store.list_products()
+
+    if not products:
+
+        print("No products available.")
+
+        return
+
+    print("Available products:")
+
+    for index, product in enumerate(products, start=1):
+
+        print(
+            f"[{index}] {product.name} - "
+            f"${product.price:.2f} "
+            f"(Stock: {product.stock})"
+        )
+
+
+def show_categories(store: Store) -> None:
+    """Display unique product categories."""
+
+    categories = store.list_categories()
+
+    if not categories:
+
+        print("No categories available.")
+
+        return
+
+    print("\nProduct categories:")
+
+    for category in categories:
+
+        print(f"- {category}")
+
+
+def manager_login() -> bool:
+    """Authenticate the store manager."""
+    print("\n--------------------------------")
+
+    print("🔐 Store Manager Login")
+
+    print("--------------------------------")
+
+    username = input("Username: ").strip()
+
+    password = getpass("Password: ")
+
+    if username == MANAGER_USERNAME and password == MANAGER_PASSWORD:
+
+        print("\n✅ Login successful! Welcome, Manager.")
+
+        return True
+
+    print("\n❌ Login failed! Please try again or return to main menu.")
+
+    return False
+
+
+def manager_menu(store: Store) -> None:
+    """Run manager actions; product entry repeats until 'done'."""
+
+    if not manager_login():
+
+        return
+
+    while True:
+
+        print("\n--------------------------------")
+        print("📦 Store Manager Menu")
+
+        print("--------------------------------")
+
+        print("1. Add Products")
+
+        print("2. View Products")
+
+        print("3. View Categories")
+
+        print("4. Return to main menu")
+
+        choice = input("Enter choice: ").strip()
+
+        if choice == "1":
+
+            print("\n--------------------------------")
+
+            print("📦 Add Products")
+
+            print("--------------------------------")
+
+            while True:
+
+                name = input("Enter product name (or 'done' to finish): ").strip()
+
+                if name.casefold() == "done":
+
+                    print("Returning to manager menu...")
+
+                    break
+
+                if not name:
+
+                    print("Product name cannot be empty.")
+
+                    continue
+
+                price = read_price("Enter product price: ")
+
+                stock = read_int(
+                    "Enter product stock quantity: ",
+                    minimum=0,
+                )
+
+                category = input(
+                    "Enter product category " "(or press Enter for General): "
+                ).strip()
+
+                try:
+
+                    product = store.add_product(
+                        name,
+                        price,
+                        stock,
+                        category or "General",
+                    )
+
+                    store.save_data()
+
+                    print(
+                        f"✅ Product added: {product.name} - "
+                        f"${product.price:.2f} "
+                        f"(Stock: {product.stock})"
+                    )
+
+                except ValueError as error:
+
+                    print(f"❌ Could not add product: {error}")
+
+        elif choice == "2":
+
+            show_products(store)
+
+        elif choice == "3":
+
+            show_categories(store)
+
+        elif choice == "4":
+
+            print("Returning to main menu...")
+
+            return
+
+        else:
+
+            print("Invalid choice. Please select 1, 2, 3, or 4.")
+
+
+def display_cart(cart: Cart) -> None:
+    """Display cart contents and total."""
+
+    if not cart.items:
+
+        print("Your cart is empty.")
+
+    else:
+
+        print("🛒 Your cart:")
+
+        for item in cart.view_cart():
+            print(
+                f"- {item.product.name} "
+                f"x{item.quantity} "
+                f"- ${item.subtotal():.2f}"
+            )
+
+    print(f"💰 Total: ${cart.total_price():.2f}")
+
+
+def show_purchase_history(customer: Customer) -> None:
+    """Display the current customer's purchase history."""
+
+    if not customer.purchase_history:
+
+        print("You have no completed purchases yet.")
+
+        return
+
+    print(f"\n--- PURCHASE HISTORY: {customer.username} ---")
+
+    for number, purchase in enumerate(
+        customer.purchase_history,
+        start=1,
+    ):
+
+        print(f"\nPurchase #{number} | {purchase['date']}")
+
+        for item in purchase.get("items", []):
+
+            print(
+                f"- {item['name']} "
+                f"x{item['quantity']} "
+                f"- ${item['subtotal']:.2f}"
+            )
+
+        print(f"Total: ${purchase['total']:.2f}")
+
+
+def checkout(
+    cart: Cart,
+    store: Store,
+    customer: Customer,
+    customer_manager: CustomerManager,
+) -> bool:
+    """Complete checkout and save the purchase in customer history."""
+
+    if not cart.items:
+
+        print("❌ Your cart is empty. Checkout is not possible.")
+
+        return False
+
+    print("🧾 Final Checkout:")
+
+    purchase_items: List[Dict[str, Any]] = []
+
+    for item in cart.view_cart():
+
+        subtotal = item.subtotal()
+
+        print(f"- {item.product.name} " f"x{item.quantity} " f"- ${subtotal:.2f}")
+
+        purchase_items.append(
+            {
+                "name": item.product.name,
+                "quantity": item.quantity,
+                "unit_price": item.product.price,
+                "subtotal": round(subtotal, 2),
+            }
+        )
+
+    total = round(
+        cart.total_price(),
+        2,
+    )
+
+    print(f"💳 Total amount due: ${total:.2f}")
+
+    purchase_date = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    customer_manager.add_purchase(
+        customer,
+        purchase_items,
+        total,
+        purchase_date,
+    )
+
+    cart.clear_after_checkout()
+
+    store.save_data()
+
+    print("🎉 Thank you for shopping with us!")
+
+    return True
+
+
+def customer_shopping_menu(
+    store: Store,
+    customer: Customer,
+    customer_manager: CustomerManager,
+) -> None:
+    """Run the customer portal, retaining the sample's first five actions."""
+    cart = Cart()
+
+    while True:
+
+        print("\n--------------------")
+
+        print("🛍️ CUSTOMER PORTAL")
+
+        print("--------------------")
+
+        print(f"Hello, {customer.username}!")
+
+        show_products(store)
+
+        print("\nWhat would you like to do?")
+
+        print("1. Add item to cart")
+
+        print("2. Remove item from cart")
+
+        print("3. View cart")
+
+        print("4. Checkout")
+
+        print("5. Return to main menu")
+
+        print("6. View product categories")
+
+        print("7. Purchase history")
+
+        choice = input("Enter choice: ").strip()
+
+        if choice == "1":
+
+            name = input("\nEnter product name: ").strip()
+
+            product: Optional[Product] = store.find_product(name)
+
+            if product is None:
+
+                print("❌ Product not found.")
+
+                continue
+
+            quantity = read_int(
+                "Enter quantity: ",
+                minimum=1,
+            )
+
+            try:
+
+                cart.add_to_cart(
+                    product,
+                    quantity,
+                )
+
+                print(f"✅ Added {quantity} x " f"{product.name} to cart.")
+
+            except ValueError as error:
+
+                print(f"❌ {error}")
+
+        elif choice == "2":
+
+            name = input("Enter product name to remove:").strip()
+
+            if cart.remove_from_cart(name):
+
+                print(f"🗑️ Removed {name} from cart.")
+
+            else:
+
+                print("❌ This product is not in your cart.")
+
+        elif choice == "3":
+
+            display_cart(cart)
+
+        elif choice == "4":
+
+            checkout(
+                cart,
+                store,
+                customer,
+                customer_manager,
+            )
+
+        elif choice == "5":
+
+            cart.cancel()
+
+            print("Returning to main menu...")
+
+            return
+
+        elif choice == "6":
+
+            show_categories(store)
+
+        elif choice == "7":
+
+            show_purchase_history(customer)
+
+        else:
+
+            print("Invalid choice. Please select a number from 1 to 7.")
+
+
+def customer_account_menu(
+    store: Store,
+    customer_manager: CustomerManager,
+) -> None:
+    """Register or log in to keep separate customer purchase histories."""
+
+    while True:
+
+        print("\n--------------------")
+
+        print("🛍️ CUSTOMER ACCOUNT")
+
+        print("--------------------")
+
+        print("1. Login")
+
+        print("2. Register")
+
+        print("3. Return to main menu")
+
+        choice = input("Enter choice: ").strip()
+
+        if choice == "1":
+
+            username = input("Username: ").strip()
+
+            password = getpass("Password: ")
+
+            customer = customer_manager.login(
+                username,
+                password,
+            )
+
+            if customer is None:
+
+                print("❌ Incorrect username or password.")
+
+                continue
+
+            print(f"\n✅ Welcome back, {customer.username}!")
+
+            customer_shopping_menu(
+                store,
+                customer,
+                customer_manager,
+            )
+
+        elif choice == "2":
+
+            username = input("Choose a username: ").strip()
+
+            password = getpass("Choose a password (at least 6 characters): ")
+
+            confirm = getpass("Confirm password: ")
+
+            if password != confirm:
+
+                print("❌ Passwords do not match.")
+
+                continue
+
+            try:
+
+                customer = customer_manager.register(
+                    username,
+                    password,
+                )
+
+                print(f"\n✅ Account created. Welcome, " f"{customer.username}!")
+
+                customer_shopping_menu(
+                    store,
+                    customer,
+                    customer_manager,
+                )
+
+            except ValueError as error:
+
+                print(f"❌ Could not create account: {error}")
+
+        elif choice == "3":
+
+            return
+
+        else:
+
+            print("Invalid choice. Please select 1, 2, or 3.")
+
+
+def run_cli() -> None:
+    """Start the mini store application."""
+
+    try:
+
+        store = Store()
+
+        customer_manager = CustomerManager()
+
+    except RuntimeError as error:
+
+        print(error)
+
+        print("Please check the relevant JSON data file before restarting.")
+
+        return
+
+    while True:
+
+        print("\n=================================")
+
+        print("🛍️ MINI STORE MANAGEMENT SYSTEM")
+
+        print("=================================")
+
+        print("\n👋 Welcome! Please select your role:")
+
+        print("1. Store Manager")
+
+        print("2. Customer")
+
+        print("3. Exit Program")
+
+        choice = input("Enter choice: ").strip()
+
+        if choice == "1":
+
+            manager_menu(store)
+
+        elif choice == "2":
+
+            customer_account_menu(
+                store,
+                customer_manager,
+            )
+
+        elif choice == "3":
+            print("\n👋 Goodbye! See you next time.")
+            break
+        else:
+
+            print("Invalid choice. Please select 1, 2, or 3.")
